@@ -309,6 +309,35 @@ public class ReceiverService extends Service {
         t.start();
     }
 
+    // ---- 握手限速：一分钟内失败太多次就暂时拒绝新连接 ----
+
+    private static final Object GUARD = new Object();
+    private static long failStart = 0;
+    private static int failCount = 0;
+
+    private static boolean allowAttempt() {
+        synchronized (GUARD) {
+            long now = System.currentTimeMillis();
+            if (now - failStart > 60000) {
+                failStart = now;
+                failCount = 0;
+            }
+            return failCount < 6;
+        }
+    }
+
+    private static void noteFail() {
+        synchronized (GUARD) {
+            failCount++;
+        }
+    }
+
+    private static void noteOk() {
+        synchronized (GUARD) {
+            failCount = 0;
+        }
+    }
+
     private final class ClientHandler implements Runnable {
         private final InputStream rawIn;
         private final OutputStream rawOut;
@@ -324,9 +353,10 @@ public class ReceiverService extends Service {
         public void run() {
             String name = "";
             boolean ok = false;
-            String senderNonce = null;
-            String chalNonce = null;
-            byte[] key = Crypto.key(Prefs.code(ReceiverService.this));
+            String pendTag = null;
+            byte[] pendKey = null;
+            byte[] dataKey = null;
+            byte[] pairingKey = Crypto.key(Prefs.code(ReceiverService.this));
             try {
                 BufferedReader r = new BufferedReader(
                         new InputStreamReader(rawIn, StandardCharsets.UTF_8));
@@ -339,7 +369,7 @@ public class ReceiverService extends Service {
                     // 控制报文是明文 JSON，业务数据是密文（Base64）
                     String body = line;
                     if (!line.startsWith("{")) {
-                        body = Crypto.open(key, line);
+                        body = Crypto.open(dataKey, line);
                         if (body == null) {
                             continue;
                         }
@@ -353,23 +383,35 @@ public class ReceiverService extends Service {
                     String t = o.optString("t");
 
                     if ("hi".equals(t)) {
-                        // 握手第一步：对方给随机数，我回一个随机数
-                        name = o.optString("name", "");
-                        senderNonce = o.optString("r", "");
-                        if (senderNonce.length() < 8) {
-                            lastError = "对方版本过旧，不支持配对码校验";
+                        if (!allowAttempt()) {
+                            lastError = "短时间内失败次数过多，已临时拒绝新连接";
+                            reply(out, "{\"t\":\"ack\",\"ok\":false,\"why\":\"busy\"}");
+                            break;
+                        }
+                        String cPub = o.optString("pub", "");
+                        String cNonce = o.optString("n", "");
+                        if (cPub.length() == 0 || cNonce.length() == 0) {
+                            lastError = "对方版本过旧，请两台都升级";
                             reply(out, "{\"t\":\"ack\",\"ok\":false,\"why\":\"old\"}");
                             break;
                         }
-                        chalNonce = Crypto.newNonce();
-                        reply(out, "{\"t\":\"chal\",\"r\":\"" + chalNonce + "\"}");
+                        // 握手第一轮：给一把临时公钥，并用配对码给整段握手签名
+                        Handshake hs = new Handshake();
+                        String sPub = hs.pub();
+                        String sNonce = Crypto.newNonce();
+                        pendTag = Handshake.tag(pairingKey, cPub, cNonce, sPub, sNonce);
+                        JSONObject ch = new JSONObject();
+                        ch.put("t", "chal");
+                        ch.put("pub", sPub);
+                        ch.put("n", sNonce);
+                        ch.put("m", pendTag);
+                        reply(out, ch.toString());
+                        pendKey = Handshake.sessionKey(hs.agree(cPub), cNonce, sNonce);
                     } else if ("auth".equals(t)) {
-                        // 握手第二步：核对 HMAC(配对码密钥, 我的随机数|对方随机数)
-                        String mac = o.optString("m", "");
-                        String expect = Crypto.hmacHex(key, chalNonce + "|" + senderNonce);
-                        if (senderNonce != null && Crypto.safeEquals(expect, mac)) {
+                        if (pendTag != null && Crypto.safeEquals(pendTag, o.optString("m", ""))) {
                             ok = true;
-                            peer = name;
+                            dataKey = pendKey;
+                            noteOk();
                             authed.add(this);
                             clientCount = authed.size();
                             if (locks != null) {
@@ -379,6 +421,7 @@ public class ReceiverService extends Service {
                             reply(out, "{\"t\":\"ack\",\"ok\":true}");
                             updateNotif(true);
                         } else {
+                            noteFail();
                             lastError = "有设备尝试连接，但配对码不一致";
                             reply(out, "{\"t\":\"ack\",\"ok\":false,\"why\":\"code\"}");
                             break;
@@ -389,7 +432,13 @@ public class ReceiverService extends Service {
                         }
                     } else if (ok) {
                         // 没通过校验的连接，说什么都不处理
-                        handleMessage(o);
+                        if ("who".equals(t)) {
+                            name = o.optString("name", "");
+                            peer = name;
+                            updateNotif(true);
+                        } else {
+                            handleMessage(o);
+                        }
                     }
                 }
             } catch (Throwable ignored) {

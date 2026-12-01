@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import glob
+import io
 import os
 import shutil
 import subprocess
@@ -76,8 +77,8 @@ def main():
          "--java", gen,
          "--min-sdk-version", "26",
          "--target-sdk-version", "34",
-         "--version-code", "11",
-         "--version-name", "2.1",
+         "--version-code", "12",
+         "--version-name", "2.2",
          "--auto-add-overlay"])
 
     log("[4/7] javac 编译 Java")
@@ -123,17 +124,36 @@ def main():
     aligned = os.path.join(BUILD, "aligned.apk")
     run([zipalign, "-f", "4", unsigned, aligned])
 
-    ks = os.path.join(BUILD, "debug.keystore")
-    if not os.path.exists(ks):
-        run([keytool, "-genkeypair", "-keystore", ks,
-             "-storepass", "android", "-keypass", "android",
-             "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize", "2048",
-             "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"])
+    root_dir = os.path.dirname(os.path.abspath(__file__))
+    props = os.path.join(root_dir, "keystore.properties")
+    if os.path.exists(props):
+        cfg = {}
+        for line in io.open(props, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip()
+        ks = os.path.join(root_dir, cfg.get("storeFile", "release.keystore"))
+        store_pass = cfg.get("storePassword", "")
+        key_pass = cfg.get("keyPassword", store_pass)
+        alias = cfg.get("keyAlias", "notifbridge")
+        log("    使用自有签名：" + os.path.basename(ks))
+    else:
+        ks = os.path.join(BUILD, "debug.keystore")
+        store_pass = "android"
+        key_pass = "android"
+        alias = "androiddebugkey"
+        if not os.path.exists(ks):
+            run([keytool, "-genkeypair", "-keystore", ks,
+                 "-storepass", "android", "-keypass", "android",
+                 "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize", "2048",
+                 "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"])
+        log("    警告：没有 keystore.properties，仍用 debug 证书")
 
     signed = os.path.join(BUILD, "signed.apk")
     run(["cmd", "/c", "apksigner.bat", "sign",
-         "--ks", ks, "--ks-pass", "pass:android", "--key-pass", "pass:android",
-         "--ks-key-alias", "androiddebugkey",
+         "--ks", ks, "--ks-pass", "pass:" + store_pass, "--key-pass", "pass:" + key_pass,
+         "--ks-key-alias", alias,
          "--out", signed, aligned], env=env, cwd=bt_dir)
 
     log("[7/7] 校验")
@@ -142,7 +162,7 @@ def main():
 
     dist = os.path.join(ROOT, "dist")
     os.makedirs(dist, exist_ok=True)
-    final = os.path.join(dist, "NotifBridge-2.1.apk")
+    final = os.path.join(dist, "NotifBridge-2.2.apk")
     shutil.copyfile(signed, final)
     log("")
     log("=== 构建成功 ===")

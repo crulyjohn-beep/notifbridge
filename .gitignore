@@ -4,6 +4,7 @@ build/
 test/out/
 *.log
 *.keystore
+keystore.properties
 
 # 打包结果
 dist/*.apk

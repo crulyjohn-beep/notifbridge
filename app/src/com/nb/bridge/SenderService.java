@@ -56,6 +56,7 @@ public class SenderService extends Service {
     private BluetoothSocket btSocket;
     private OutputStream out;
     private BufferedReader in;
+    private byte[] sessionKey;
     private Locks locks;
     private Thread worker;
 
@@ -249,7 +250,7 @@ public class SenderService extends Service {
                     continue;
                 }
                 // 业务数据一律加密再发
-                String sealed = Crypto.seal(Crypto.key(Prefs.code(this)), pending);
+                String sealed = Crypto.seal(sessionKey, pending);
                 if (sealed.length() == 0) {
                     pending = null;
                     continue;
@@ -305,33 +306,54 @@ public class SenderService extends Service {
             out = s.getOutputStream();
         }
 
-        // 握手：证明自己知道配对码，否则对方一条通知都不收
+        // 握手第一轮：把临时公钥和随机数发过去（不含任何设备信息）
+        Handshake hs = new Handshake();
         String myNonce = Crypto.newNonce();
         JSONObject hi = new JSONObject();
         hi.put("t", "hi");
-        hi.put("name", Build.MANUFACTURER + " " + Build.MODEL);
-        hi.put("ver", Protocol.VER);
-        hi.put("r", myNonce);
+        hi.put("pub", hs.pub());
+        hi.put("n", myNonce);
         writeLine(hi.toString());
 
         JSONObject chal = new JSONObject(readLineOrThrow("对方没有响应"));
-        String rNonce = chal.optString("r", "");
-        if (rNonce.length() < 8) {
-            throw new java.io.IOException("对方版本过旧，请两台都升级");
+        String peerPub = chal.optString("pub", "");
+        String peerNonce = chal.optString("n", "");
+        if (peerPub.length() == 0 || peerNonce.length() == 0) {
+            throw new java.io.IOException("对方版本过旧，请两台都升级到最新版");
+        }
+
+        // 用配对码给整段握手签名，防止有人中途换掉公钥
+        byte[] pairingKey = Crypto.key(Prefs.code(this));
+        String tag = Handshake.tag(pairingKey, hs.pub(), myNonce, peerPub, peerNonce);
+        if (!Crypto.safeEquals(tag, chal.optString("m", ""))) {
+            throw new java.io.IOException("配对码不一致，或者对方不是真正的手机1");
         }
 
         JSONObject auth = new JSONObject();
         auth.put("t", "auth");
-        auth.put("m", Crypto.hmacHex(Crypto.key(Prefs.code(this)), rNonce + "|" + myNonce));
+        auth.put("m", tag);
         writeLine(auth.toString());
 
         JSONObject ack = new JSONObject(readLineOrThrow("对方没有响应"));
         if (!ack.optBoolean("ok")) {
-            if ("old".equals(ack.optString("why"))) {
-                throw new java.io.IOException("对方版本过旧，请两台都升级");
+            String why = ack.optString("why", "");
+            if ("old".equals(why)) {
+                throw new java.io.IOException("对方版本过旧，请两台都升级到最新版");
+            }
+            if ("busy".equals(why)) {
+                throw new java.io.IOException("对方刚刚拒绝了太多次连接，稍等一分钟");
             }
             throw new java.io.IOException("配对码不一致，两台手机要填同一个");
         }
+
+        // 会话密钥：双方临时密钥算出来，用完就跟连接一起丢掉
+        sessionKey = Handshake.sessionKey(hs.agree(peerPub), myNonce, peerNonce);
+
+        // 设备名改成握手之后再发，走加密通道
+        JSONObject who = new JSONObject();
+        who.put("t", "who");
+        who.put("name", Build.MANUFACTURER + " " + Build.MODEL);
+        writeLine(Crypto.seal(sessionKey, who.toString()));
 
         if (!bt && socket != null) {
             socket.setSoTimeout(0);
@@ -402,6 +424,7 @@ public class SenderService extends Service {
         btSocket = null;
         out = null;
         in = null;
+        sessionKey = null;
         if (locks != null) {
             locks.setActive(false);
         }
