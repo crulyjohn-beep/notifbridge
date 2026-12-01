@@ -1,0 +1,427 @@
+package com.nb.bridge;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.bluetooth.BluetoothSocket;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.util.Log;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 转发端。连接哪一端由模式决定：局域网 / 热点走 TCP，蓝牙走 RFCOMM。
+ * 选好链路之后，上层的握手、心跳、通知发送逻辑完全一样。
+ */
+public class SenderService extends Service {
+    private static final String TAG = "NB-Src";
+    public static final String ACTION_START = "com.nb.bridge.SRC_START";
+    public static final String EXTRA_IP = "ip";
+    public static final String EXTRA_PORT = "port";
+
+    private static final int NOTIF_ID = 1002;
+    private static final String CH = "src_service";
+
+    public static volatile boolean running = false;
+    public static volatile boolean connected = false;
+    public static volatile String status = "未运行";
+    public static volatile int sent = 0;
+    public static volatile String lastError = "";
+
+    private static final List<String> LOG = new ArrayList<String>();
+    private static final BlockingQueue<String> QUEUE = new LinkedBlockingQueue<String>(1000);
+
+    private String host = "";
+    private String mac = "";
+    private int port = Protocol.PORT;
+    private Socket socket;
+    private BluetoothSocket btSocket;
+    private OutputStream out;
+    private BufferedReader in;
+    private Locks locks;
+    private Thread worker;
+
+    public static void start(Context c, String ip, int p) {
+        Intent i = new Intent(c, SenderService.class)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_IP, ip)
+                .putExtra(EXTRA_PORT, p);
+        if (Build.VERSION.SDK_INT >= 26) {
+            c.startForegroundService(i);
+        } else {
+            c.startService(i);
+        }
+    }
+
+    public static void stop(Context c) {
+        c.stopService(new Intent(c, SenderService.class));
+    }
+
+    public static void log(String s) {
+        synchronized (LOG) {
+            LOG.add(0, Ui.time(System.currentTimeMillis()) + "  " + s);
+            while (LOG.size() > 40) {
+                LOG.remove(LOG.size() - 1);
+            }
+        }
+    }
+
+    public static List<String> logs() {
+        synchronized (LOG) {
+            return new ArrayList<String>(LOG);
+        }
+    }
+
+    public static void countSent() {
+        sent++;
+    }
+
+    public static void enqueue(String json) {
+        if (!running || json == null) {
+            return;
+        }
+        try {
+            if (!QUEUE.offer(json)) {
+                QUEUE.poll();
+                QUEUE.offer(json);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        startInForeground();
+
+        if (Prefs.mode(this) == Prefs.MODE_BT) {
+            mac = Prefs.btMac(this);
+            if (mac == null || mac.length() == 0) {
+                status = "还没选择手机1（蓝牙）";
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+        } else {
+            if (intent != null && intent.hasExtra(EXTRA_IP)) {
+                host = intent.getStringExtra(EXTRA_IP);
+                port = intent.getIntExtra(EXTRA_PORT, Protocol.PORT);
+            }
+            if (host == null || host.length() == 0) {
+                host = Prefs.targetIp(this);
+                port = Prefs.targetPort(this);
+            }
+            if (host == null || host.length() == 0) {
+                status = "还没设置手机1的地址";
+                log("未配置目标地址，服务退出");
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+        }
+
+        if (!running) {
+            running = true;
+            connected = false;
+            sent = 0;
+            status = "正在启动";
+            ensureLocks();
+            worker = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    loop();
+                }
+            }, "nb-send");
+            worker.start();
+            log("服务已启动，目标 " + targetText());
+        }
+        updateNotif();
+        return START_STICKY;
+    }
+
+    private String targetText() {
+        return Prefs.mode(this) == Prefs.MODE_BT
+                ? ("蓝牙 " + Prefs.btName(this) + " (" + mac + ")")
+                : (host + ":" + port);
+    }
+
+    private void startInForeground() {
+        ensureChannel();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_ID, buildNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(NOTIF_ID, buildNotif());
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "startForeground failed", e);
+        }
+    }
+
+    private void ensureChannel() {
+        if (Build.VERSION.SDK_INT < 26) {
+            return;
+        }
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || nm.getNotificationChannel(CH) != null) {
+            return;
+        }
+        NotificationChannel ch = new NotificationChannel(CH,
+                getString(R.string.ch_src_service), NotificationManager.IMPORTANCE_LOW);
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+    }
+
+    private Notification buildNotif() {
+        Intent open = new Intent(this, SenderActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        boolean bt = Prefs.mode(this) == Prefs.MODE_BT;
+        String text;
+        if (bt) {
+            text = connected
+                    ? ("蓝牙已连接 · 已发 " + sent + " 条")
+                    : ("等待蓝牙连接 " + Prefs.btName(this));
+        } else {
+            text = connected
+                    ? ("已连接 " + host + ":" + port + " · 已发 " + sent + " 条")
+                    : ("等待连接 " + host + ":" + port);
+        }
+        return new Notification.Builder(this, CH)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("通知桥 · 正在转发")
+                .setContentText(text)
+                .setOngoing(true)
+                .setContentIntent(pi)
+                .build();
+    }
+
+    private void updateNotif() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && running) {
+                nm.notify(NOTIF_ID, buildNotif());
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void ensureLocks() {
+        if (locks == null) {
+            locks = new Locks(this);
+        }
+        locks.start();
+    }
+
+    private void loop() {
+        String pending = null;
+        while (running) {
+            try {
+                if (!isOpen()) {
+                    connect();
+                }
+                if (pending == null) {
+                    // 空闲时 15 秒醒一次发心跳；队列来消息会立刻唤醒，不额外轮询
+                    pending = QUEUE.poll(15, TimeUnit.SECONDS);
+                }
+                if (pending == null) {
+                    writeLine("{\"t\":\"ping\"}");
+                    continue;
+                }
+                // 业务数据一律加密再发
+                String sealed = Crypto.seal(Crypto.key(Prefs.code(this)), pending);
+                if (sealed.length() == 0) {
+                    pending = null;
+                    continue;
+                }
+                writeLine(sealed);
+                pending = null;
+            } catch (InterruptedException ie) {
+                break;
+            } catch (Throwable e) {
+                // pending 不清空：重连后这条会重发，不会丢
+                boolean wasConnected = connected;
+                connected = false;
+                status = "连接中断，2 秒后重试";
+                lastError = String.valueOf(e.getMessage());
+                closeQuietly();
+                if (wasConnected) {
+                    log("连接断开：" + Bt.reason(e));
+                }
+                updateNotif();
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private boolean isOpen() {
+        if (Prefs.mode(this) == Prefs.MODE_BT) {
+            return btSocket != null && btSocket.isConnected();
+        }
+        return socket != null && socket.isConnected() && !socket.isClosed();
+    }
+
+    private void connect() throws Exception {
+        boolean bt = Prefs.mode(this) == Prefs.MODE_BT;
+        status = bt ? "正在连接蓝牙…" : ("正在连接 " + host + ":" + port);
+
+        if (bt) {
+            BluetoothSocket s = Bt.connect(mac);
+            btSocket = s;
+            in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+            out = s.getOutputStream();
+        } else {
+            Socket s = new Socket();
+            s.connect(new InetSocketAddress(host, port), 5000);
+            s.setTcpNoDelay(true);
+            s.setKeepAlive(true);
+            s.setSoTimeout(6000);
+            socket = s;
+            in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+            out = s.getOutputStream();
+        }
+
+        // 握手：证明自己知道配对码，否则对方一条通知都不收
+        String myNonce = Crypto.newNonce();
+        JSONObject hi = new JSONObject();
+        hi.put("t", "hi");
+        hi.put("name", Build.MANUFACTURER + " " + Build.MODEL);
+        hi.put("ver", Protocol.VER);
+        hi.put("r", myNonce);
+        writeLine(hi.toString());
+
+        JSONObject chal = new JSONObject(readLineOrThrow("对方没有响应"));
+        String rNonce = chal.optString("r", "");
+        if (rNonce.length() < 8) {
+            throw new java.io.IOException("对方版本过旧，请两台都升级");
+        }
+
+        JSONObject auth = new JSONObject();
+        auth.put("t", "auth");
+        auth.put("m", Crypto.hmacHex(Crypto.key(Prefs.code(this)), rNonce + "|" + myNonce));
+        writeLine(auth.toString());
+
+        JSONObject ack = new JSONObject(readLineOrThrow("对方没有响应"));
+        if (!ack.optBoolean("ok")) {
+            if ("old".equals(ack.optString("why"))) {
+                throw new java.io.IOException("对方版本过旧，请两台都升级");
+            }
+            throw new java.io.IOException("配对码不一致，两台手机要填同一个");
+        }
+
+        if (!bt && socket != null) {
+            socket.setSoTimeout(0);
+        }
+        connected = true;
+        if (locks != null) {
+            locks.setActive(true);
+        }
+        lastError = "";
+        status = bt ? "蓝牙已连接" : ("已连接 " + host + ":" + port);
+        log("已连接：" + targetText());
+        startDrain();
+        updateNotif();
+    }
+
+    private String readLineOrThrow(String msg) throws Exception {
+        BufferedReader r = in;
+        String line = r == null ? null : r.readLine();
+        if (line == null) {
+            throw new java.io.IOException(msg);
+        }
+        return line;
+    }
+
+    private void writeLine(String s) throws Exception {
+        OutputStream o = out;
+        if (o == null) {
+            throw new java.io.IOException("no stream");
+        }
+        o.write((s + "\n").getBytes(StandardCharsets.UTF_8));
+        o.flush();
+    }
+
+    /** 持续读对端回执；对端消失时断开，让循环重连。 */
+    private void startDrain() {
+        final BufferedReader reader = in;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    while (running && reader != null && reader.readLine() != null) {
+                        // 心跳回执，无需处理
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    closeQuietly();
+                }
+            }
+        }, "nb-drain");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void closeQuietly() {
+        try {
+            if (socket != null) {
+                socket.close();
+            }
+        } catch (Throwable ignored) {
+        }
+        socket = null;
+        try {
+            if (btSocket != null) {
+                btSocket.close();
+            }
+        } catch (Throwable ignored) {
+        }
+        btSocket = null;
+        out = null;
+        in = null;
+        if (locks != null) {
+            locks.setActive(false);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        connected = false;
+        status = "未运行";
+        closeQuietly();
+        if (locks != null) {
+            locks.stop();
+            locks = null;
+        }
+        log("服务已停止");
+        try {
+            stopForeground(true);
+        } catch (Throwable ignored) {
+        }
+        super.onDestroy();
+    }
+}

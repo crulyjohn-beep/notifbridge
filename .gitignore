@@ -1,0 +1,13 @@
+# 工具链与构建产物
+toolchain/
+build/
+test/out/
+*.log
+*.keystore
+
+# 打包结果
+dist/*.apk
+
+# 系统
+.DS_Store
+Thumbs.db

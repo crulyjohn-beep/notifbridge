@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">通知桥</string>
+    <string name="listener_label">通知桥 · 通知转发服务</string>
+
+    <!-- Main -->
+    <string name="main_title">通知桥</string>
+    <string name="main_sub">把手机2收到的通知，实时送到手机1</string>
+    <string name="main_net_hint">同一 Wi-Fi 用「直连」；不在同一个网络就切到「中继」，两台手机输同一个配对码即可，全程不需要蓝牙</string>
+
+    <string name="role_sink_title">手机1 · 接收通知</string>
+    <string name="role_sink_desc">在你最常看的那台手机上</string>
+    <string name="role_src_title">手机2 · 转发通知</string>
+    <string name="role_src_desc">在产生通知的那台手机上</string>
+
+    <string name="status_off">未运行</string>
+    <string name="status_on">运行中</string>
+    <string name="status_waiting">等待手机2连接</string>
+    <string name="status_connected">已连接手机2</string>
+
+    <!-- 通用：连接方式 -->
+    <string name="mode_direct">直连 · 同一 Wi-Fi</string>
+    <string name="mode_relay">中继 · 任意网络</string>
+    <string name="code_label">配对码（两台手机必须一致）</string>
+    <string name="code_hint">8 位配对码</string>
+    <string name="code_gen">随机</string>
+    <string name="broker_label">中继服务器</string>
+    <string name="broker_hint">broker-cn.emqx.io</string>
+    <string name="relay_note">中继模式下两台手机可以连不同的网络（Wi-Fi 或流量都行）。通知内容用配对码派生的密钥加密，服务器只看得到密文。</string>
+    <string name="auth_label">服务器账号（端口填 8883 自动走加密）</string>
+    <string name="auth_user">用户名</string>
+    <string name="auth_pass">密码</string>
+    <string name="port_default">端口 8899</string>
+
+    <string name="mode_lan">局域网 / 热点</string>
+    <string name="mode_bt">蓝牙</string>
+    <string name="bt_label">手机1 的蓝牙</string>
+    <string name="bt_pick">选择已配对的设备</string>
+    <string name="bt_none">还没选设备</string>
+    <string name="bt_hint">先在系统蓝牙设置里把两台手机配对，配对后回到这里选择手机1。</string>
+    <string name="bt_wait">等待手机2 通过蓝牙连接</string>
+    <string name="bt_off">蓝牙没打开</string>
+    <string name="lan_hint">两台手机连同一个路由器或热点即可。手机1 开热点、手机2 连上去也算。</string>
+
+    <!-- Receiver -->
+    <string name="sink_title">接收端</string>
+    <string name="sink_ip_label">本机地址</string>
+    <string name="sink_start">开始接收</string>
+    <string name="sink_stop">停止接收</string>
+    <string name="sink_clear">清空</string>
+    <string name="sink_empty">还没有收到通知\n让手机2连上来之后，通知会实时出现在这里</string>
+    <string name="empty_hint">还没有收到通知\n让手机2连上来之后，通知会实时出现在这里</string>
+    <string name="sink_mirror">在手机1上弹出通知</string>
+    <string name="sink_mirror_desc">开启后，手机2的每条通知都会在手机1上提示一次</string>
+    <string name="mirror_label">在手机1上弹出通知</string>
+    <string name="mirror_desc">开启后，每条通知都会在手机1上提示一次</string>
+
+    <!-- Sender -->
+    <string name="src_title">转发端</string>
+    <string name="src_perm_label">通知读取权限</string>
+    <string name="src_perm_ok">已授权</string>
+    <string name="src_perm_no">未授权 · 点此开启</string>
+    <string name="src_perm_btn">去开启通知读取权限</string>
+    <string name="src_perm_note">在列表里找到「通知桥」并打开开关，这是 Android 唯一允许读取通知的入口。</string>
+    <string name="src_ip_label">手机1的地址</string>
+    <string name="src_ip_hint">如 192.168.1.8</string>
+    <string name="src_port_hint">端口</string>
+    <string name="src_find">自动发现手机1</string>
+    <string name="src_start">开始转发</string>
+    <string name="src_stop">停止转发</string>
+    <string name="src_sent_zero">已转发 0 条</string>
+    <string name="src_log">运行记录</string>
+
+    <!-- Notifications -->
+    <string name="ch_sink_service">接收服务</string>
+    <string name="ch_src_service">转发服务</string>
+    <string name="ch_mirror">来自手机2的通知</string>
+    <string name="ch_mirror_quiet">来自手机2的通知（免打扰）</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置与自检</string>
+    <string name="settings_filter">应用过滤</string>
+    <string name="filter_all">全部转发</string>
+    <string name="filter_include">只看选中的</string>
+    <string name="filter_exclude">排除选中的</string>
+    <string name="filter_pick">选择应用</string>
+    <string name="filter_none">还没选任何应用</string>
+
+    <string name="settings_dnd">免打扰</string>
+    <string name="dnd_desc">这个时段只进列表，不响也不弹</string>
+    <string name="dnd_from">从</string>
+    <string name="dnd_to">到</string>
+
+    <string name="settings_port">直连端口</string>
+    <string name="port_note">手机1 改了端口，手机2 要填一样的</string>
+
+    <string name="settings_system">系统设置</string>
+    <string name="open_listener">通知使用权</string>
+    <string name="open_battery">电池优化白名单</string>
+    <string name="open_autostart">自启动管理</string>
+
+    <string name="selfcheck">一键自检</string>
+    <string name="selfcheck_run">开始自检</string>
+    <string name="selfcheck_running">正在检查…</string>
+
+    <string name="main_settings">设置与自检</string>
+    <string name="appfilter_title">应用过滤</string>
+    <string name="appfilter_loading">正在读取应用列表…</string>
+</resources>
