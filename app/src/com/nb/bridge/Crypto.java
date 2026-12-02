@@ -25,7 +25,8 @@ public final class Crypto {
 
     /** 配对码最少 8 位，默认生成 12 位（约 60 bit 熵）。 */
     public static final int MIN_CODE = 8;
-    private static final int CODE_LEN = 12;
+    /** 当前版本的配对码长度；旧版本是 8 位，读到会升级。 */
+    public static final int CODE_LEN = 12;
     private static final int PBKDF2_ITER = 100000;
     private static final String SALT_KEY = "nb-key-v2";
 

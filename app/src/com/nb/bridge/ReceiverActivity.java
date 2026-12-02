@@ -1,6 +1,10 @@
 package com.nb.bridge;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.bluetooth.BluetoothAdapter;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -107,9 +111,15 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
         });
 
         String code = Crypto.normalize(Prefs.code(this));
-        if (!Crypto.codeOk(code)) {
+        boolean upgraded = false;
+        if (!Crypto.codeOk(code) || code.length() < Crypto.CODE_LEN) {
+            // 旧版本生成的是 8 位，这里统一升到 12 位
+            upgraded = Crypto.codeOk(code);
             code = Crypto.randomCode();
             Prefs.setCode(this, code);
+        }
+        if (upgraded) {
+            Ui.toast(this, "配对码已升级为 12 位，手机2 要重新填一次");
         }
 
         int mode0 = Prefs.mode(this);
@@ -132,7 +142,22 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
         txtCodeShow.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                copy("code", Prefs.code(ReceiverActivity.this), "配对码已复制");
+                new AlertDialog.Builder(ReceiverActivity.this)
+                        .setTitle("配对码")
+                        .setItems(new String[]{"复制", "换一个新码"}, new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                if (which == 0) {
+                                    copy("code", Prefs.code(ReceiverActivity.this), "配对码已复制");
+                                } else {
+                                    String fresh = Crypto.randomCode();
+                                    Prefs.setCode(ReceiverActivity.this, fresh);
+                                    txtCodeShow.setText("配对码 " + fresh + "（点一下复制）");
+                                    Ui.toast(ReceiverActivity.this, "新配对码：" + fresh + "，手机2 要同步");
+                                }
+                            }
+                        })
+                        .show();
             }
         });
 

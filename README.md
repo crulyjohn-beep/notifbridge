@@ -50,7 +50,7 @@
 
 ## 安装
 
-1. 下载 `NotifBridge-2.3.apk`，两台手机各装一次。
+1. 下载 `NotifBridge-2.4.apk`，两台手机各装一次。
 2. **手机1**：打开 App → 「手机1 · 接收通知」→ 选链路 → 开始接收。
 3. **手机2**：打开 App → 「手机2 · 转发通知」→ 开启「通知读取权限」→ 选同一条链路 → 填配对码 → 开始转发。
 
@@ -138,7 +138,7 @@ Android 16 上会以 targetSdk 34 的兼容模式运行，功能不受影响。
 
 ```bash
 python setup_toolchain.py   # 首次：下载 JDK / build-tools / platform
-python build.py             # 输出 dist/NotifBridge-2.3.apk
+python build.py             # 输出 dist/NotifBridge-2.4.apk
 ```
 
 `setup_toolchain.py` 会从腾讯云镜像拉取 SDK 组件（比 dl.google.com 快很多），解压到 `toolchain/`。需要 Python 3。

@@ -77,8 +77,8 @@ def main():
          "--java", gen,
          "--min-sdk-version", "26",
          "--target-sdk-version", "34",
-         "--version-code", "13",
-         "--version-name", "2.3",
+         "--version-code", "14",
+         "--version-name", "2.4",
          "--auto-add-overlay"])
 
     log("[4/7] javac 编译 Java")
@@ -162,7 +162,7 @@ def main():
 
     dist = os.path.join(ROOT, "dist")
     os.makedirs(dist, exist_ok=True)
-    final = os.path.join(dist, "NotifBridge-2.3.apk")
+    final = os.path.join(dist, "NotifBridge-2.4.apk")
     shutil.copyfile(signed, final)
     log("")
     log("=== 构建成功 ===")
