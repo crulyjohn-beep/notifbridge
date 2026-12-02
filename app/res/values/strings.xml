@@ -20,7 +20,7 @@
 
     <!-- 通用：连接方式 -->
     <string name="mode_direct">直连 · 同一 Wi-Fi</string>
-    <string name="mode_relay">中继 · 任意网络</string>
+    <string name="mode_relay">中继</string>
     <string name="code_label">配对码（两台手机必须一致）</string>
     <string name="code_hint">8 位配对码</string>
     <string name="code_gen">随机</string>
@@ -34,6 +34,11 @@
 
     <string name="mode_lan">局域网 / 热点</string>
     <string name="mode_bt">蓝牙</string>
+    <string name="relay_hint">需要一个能上外网的 MQTT 服务器（例如 EMQX Cloud 免费实例）。两台手机填同一组账号，配对码也要一致。</string>
+    <string name="relay_host">服务器地址</string>
+    <string name="relay_port">端口</string>
+    <string name="relay_user">用户名</string>
+    <string name="relay_pass">密码</string>
     <string name="bt_label">手机1 的蓝牙</string>
     <string name="bt_pick">选择已配对的设备</string>
     <string name="bt_none">还没选设备</string>

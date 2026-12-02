@@ -248,7 +248,13 @@ public class SettingsActivity extends Activity {
                         sink ? "接收服务运行中" : (src ? "转发服务运行中" : "两个都没跑，去对应页面点开始"));
 
                 int mode = Prefs.mode(SettingsActivity.this);
-                if (mode == Prefs.MODE_BT) {
+                if (mode == Prefs.MODE_RELAY) {
+                    String bh = Prefs.brokerHost(SettingsActivity.this);
+                    line(sb, bh.length() > 0, "中继服务器", bh.length() > 0
+                            ? (bh + ":" + Prefs.brokerPort(SettingsActivity.this)) : "还没填");
+                    line(sb, true, "加密", Prefs.brokerTls(SettingsActivity.this)
+                            ? "端口 8883，走 TLS" : "端口不是 8883，明文传输");
+                } else if (mode == Prefs.MODE_BT) {
                     boolean btOn = Bt.enabled();
                     line(sb, btOn, "蓝牙", btOn ? "已打开" : "没打开，点开始时会提示开启");
                     String mac = Prefs.btMac(SettingsActivity.this);

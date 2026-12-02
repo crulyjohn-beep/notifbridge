@@ -148,6 +148,18 @@
                 android:text="@string/mode_bt"
                 android:textColor="@color/seg_text"
                 android:textSize="13sp" />
+
+<RadioButton
+                android:id="@+id/rb_relay"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_seg"
+                android:button="@null"
+                android:gravity="center"
+                android:text="@string/mode_relay"
+                android:textColor="@color/seg_text"
+                android:textSize="13sp" />
                 </RadioGroup>
 
                 <LinearLayout
@@ -258,6 +270,98 @@
                         android:textColor="@color/text"
                         android:textSize="14sp" />
                 </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/group_relay"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/relay_hint"
+                        android:textColor="@color/text3"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/edit_bhost"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input"
+                            android:hint="@string/relay_host"
+                            android:inputType="text"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:singleLine="true"
+                            android:textColor="@color/text"
+                            android:textColorHint="@color/text3"
+                            android:textSize="14sp" />
+
+                        <EditText
+                            android:id="@+id/edit_bport"
+                            android:layout_width="76dp"
+                            android:layout_height="46dp"
+                            android:layout_marginLeft="8dp"
+                            android:background="@drawable/bg_input"
+                            android:gravity="center"
+                            android:hint="@string/relay_port"
+                            android:inputType="number"
+                            android:maxLength="5"
+                            android:singleLine="true"
+                            android:textColor="@color/text"
+                            android:textColorHint="@color/text3"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/edit_buser"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input"
+                            android:hint="@string/relay_user"
+                            android:inputType="text"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:singleLine="true"
+                            android:textColor="@color/text"
+                            android:textColorHint="@color/text3"
+                            android:textSize="14sp" />
+
+                        <EditText
+                            android:id="@+id/edit_bpass"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_marginLeft="8dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input"
+                            android:hint="@string/relay_pass"
+                            android:inputType="textPassword"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:singleLine="true"
+                            android:textColor="@color/text"
+                            android:textColorHint="@color/text3"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
 
                 <TextView
                     android:layout_width="wrap_content"

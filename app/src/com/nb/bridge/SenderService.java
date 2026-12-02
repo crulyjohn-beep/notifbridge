@@ -22,6 +22,10 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -58,6 +62,23 @@ public class SenderService extends Service {
     private BufferedReader in;
     private byte[] sessionKey;
     private Locks locks;
+    private static volatile RelayClient RELAY;
+    private static final Map<Integer, Pending> PENDING =
+            Collections.synchronizedMap(new LinkedHashMap<Integer, Pending>());
+    private static final AtomicInteger SEQ = new AtomicInteger();
+    private static final String SESSION = "s" + System.currentTimeMillis();
+    private RelayClient relay;
+
+    static final class Pending {
+        final String json;
+        long at;
+        int tries;
+
+        Pending(String json, long at) {
+            this.json = json;
+            this.at = at;
+        }
+    }
     private Thread worker;
 
     public static void start(Context c, String ip, int p) {
@@ -99,6 +120,10 @@ public class SenderService extends Service {
         if (!running || json == null) {
             return;
         }
+        if (RELAY != null) {
+            relaySend(json);
+            return;
+        }
         try {
             if (!QUEUE.offer(json)) {
                 QUEUE.poll();
@@ -117,13 +142,16 @@ public class SenderService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         startInForeground();
 
-        if (Prefs.mode(this) == Prefs.MODE_BT) {
+        final int startMode = Prefs.mode(this);
+        if (startMode == Prefs.MODE_BT) {
             mac = Prefs.btMac(this);
             if (mac == null || mac.length() == 0) {
                 status = "还没选择手机1（蓝牙）";
                 stopSelf();
                 return START_NOT_STICKY;
             }
+        } else if (startMode == Prefs.MODE_RELAY) {
+            // 中继模式不需要本地地址
         } else {
             if (intent != null && intent.hasExtra(EXTRA_IP)) {
                 host = intent.getStringExtra(EXTRA_IP);
@@ -147,13 +175,17 @@ public class SenderService extends Service {
             sent = 0;
             status = "正在启动";
             ensureLocks();
-            worker = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    loop();
-                }
-            }, "nb-send");
-            worker.start();
+            if (startMode == Prefs.MODE_RELAY) {
+                startRelay();
+            } else {
+                worker = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        loop();
+                    }
+                }, "nb-send");
+                worker.start();
+            }
             log("服务已启动，目标 " + targetText());
         }
         updateNotif();
@@ -222,6 +254,110 @@ public class SenderService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null && running) {
                 nm.notify(NOTIF_ID, buildNotif());
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+
+    // ---------- 中继 ----------
+
+    private void startRelay() {
+        final String code = Prefs.code(this);
+        relay = new RelayClient(Prefs.brokerHost(this), Prefs.brokerPort(this),
+                "nb-s-" + Crypto.topicId(code), code,
+                Crypto.topic(code, "up"), Crypto.topic(code, "ack"),
+                new RelayClient.Listener() {
+                    @Override
+                    public void onMessage(String json) {
+                        onRelayIncoming(json);
+                    }
+
+                    @Override
+                    public void onState(boolean up, String message) {
+                        connected = up;
+                        status = message;
+                        if (locks != null) {
+                            locks.setActive(up);
+                        }
+                        if (up) {
+                            log("中继已连接 " + Prefs.brokerHost(SenderService.this));
+                        }
+                        updateNotif();
+                    }
+                }).setAuth(Prefs.brokerTls(this), Prefs.brokerUser(this), Prefs.brokerPass(this));
+        RELAY = relay;
+        relay.start();
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (running) {
+                    try {
+                        Thread.sleep(3000);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                    long now = System.currentTimeMillis();
+                    java.util.List<Integer> again = new ArrayList<Integer>();
+                    synchronized (PENDING) {
+                        for (Map.Entry<Integer, Pending> e : PENDING.entrySet()) {
+                            Pending p = e.getValue();
+                            if (now - p.at > 8000 && p.tries < 3) {
+                                p.at = now;
+                                p.tries++;
+                                again.add(e.getKey());
+                            }
+                        }
+                    }
+                    for (Integer k : again) {
+                        Pending p;
+                        synchronized (PENDING) {
+                            p = PENDING.get(k);
+                        }
+                        RelayClient r = RELAY;
+                        if (p != null && r != null) {
+                            r.publish(p.json);
+                            log("没收到回执，补发第 " + p.tries + " 次");
+                        }
+                    }
+                }
+            }
+        }, "nb-relay-wd").start();
+    }
+
+    private void onRelayIncoming(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            if ("a".equals(o.optString("t"))) {
+                int seq = o.optInt("seq", -1);
+                synchronized (PENDING) {
+                    PENDING.remove(seq);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void relaySend(String json) {
+        RelayClient r = RELAY;
+        if (r == null) {
+            return;
+        }
+        try {
+            JSONObject o = new JSONObject(json);
+            int seq = SEQ.incrementAndGet();
+            o.put("seq", seq);
+            o.put("ts", System.currentTimeMillis());
+            o.put("sid", SESSION);
+            String s = o.toString();
+            r.publish(s);
+            synchronized (PENDING) {
+                PENDING.put(seq, new Pending(s, System.currentTimeMillis()));
+                if (PENDING.size() > 300) {
+                    Integer first = PENDING.keySet().iterator().next();
+                    PENDING.remove(first);
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -435,6 +571,11 @@ public class SenderService extends Service {
         running = false;
         connected = false;
         status = "未运行";
+        if (relay != null) {
+            relay.stop();
+            relay = null;
+        }
+        RELAY = null;
         closeQuietly();
         if (locks != null) {
             locks.stop();

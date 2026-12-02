@@ -63,6 +63,17 @@ public final class Crypto {
         return normalize(code).length() >= MIN_CODE;
     }
 
+
+    /** 主题名由配对码哈希出来，不用把配对码本身放进主题。 */
+    public static String topicId(String code) {
+        byte[] h = sha256(normalize(code) + "|nb-topic|v1");
+        return hex(h, 8);
+    }
+
+    public static String topic(String code, String suffix) {
+        return "nb1/" + topicId(code) + "/" + suffix;
+    }
+
     /** 密钥派生：PBKDF2 10 万次，结果缓存（同一配对码只算一次）。 */
     public static byte[] key(String code) {
         String c = normalize(code);

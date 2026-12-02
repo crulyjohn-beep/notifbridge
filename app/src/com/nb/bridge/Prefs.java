@@ -17,6 +17,7 @@ public final class Prefs {
     /** 两条链路：局域网 / 热点（TCP），蓝牙（RFCOMM）。 */
     public static final int MODE_LAN = 0;
     public static final int MODE_BT = 1;
+    public static final int MODE_RELAY = 2;
 
     private Prefs() {
     }
@@ -38,7 +39,8 @@ public final class Prefs {
     }
 
     public static void setMode(Context c, int m) {
-        sp(c).edit().putInt("mode", m == MODE_BT ? MODE_BT : MODE_LAN).apply();
+        int v = (m == MODE_BT || m == MODE_RELAY) ? m : MODE_LAN;
+        sp(c).edit().putInt("mode", v).apply();
     }
 
     public static int port(Context c) {
@@ -47,6 +49,45 @@ public final class Prefs {
 
     public static void setPort(Context c, int p) {
         sp(c).edit().putInt("port", p > 0 && p < 65536 ? p : Protocol.PORT).apply();
+    }
+
+
+    // ---- 中继（MQTT 服务器）----
+    public static String brokerHost(Context c) {
+        return sp(c).getString("bhost", "broker-cn.emqx.io");
+    }
+
+    public static void setBrokerHost(Context c, String v) {
+        sp(c).edit().putString("bhost", v == null ? "" : v).apply();
+    }
+
+    public static int brokerPort(Context c) {
+        return sp(c).getInt("bport", 1883);
+    }
+
+    public static void setBrokerPort(Context c, int p) {
+        sp(c).edit().putInt("bport", p > 0 && p < 65536 ? p : 1883).apply();
+    }
+
+    public static String brokerUser(Context c) {
+        return sp(c).getString("buser", "");
+    }
+
+    public static void setBrokerUser(Context c, String v) {
+        sp(c).edit().putString("buser", v == null ? "" : v).apply();
+    }
+
+    public static String brokerPass(Context c) {
+        return sp(c).getString("bpass", "");
+    }
+
+    public static void setBrokerPass(Context c, String v) {
+        sp(c).edit().putString("bpass", v == null ? "" : v).apply();
+    }
+
+    /** 8883 是 MQTT over TLS 的标准端口，填这个端口自动走加密。 */
+    public static boolean brokerTls(Context c) {
+        return brokerPort(c) == 8883;
     }
 
     public static boolean mirror(Context c) {

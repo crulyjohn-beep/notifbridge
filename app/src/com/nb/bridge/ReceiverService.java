@@ -47,10 +47,15 @@ public class ReceiverService extends Service {
     public static volatile String peer = "";
     public static volatile String lastError = "";
     public static volatile long received = 0;
+    public static volatile boolean relayUp = false;
+    public static volatile String relayState = "";
 
     private ServerSocket server;
     private DatagramSocket udp;
     private BluetoothServerSocket btServer;
+    private RelayClient relay;
+    private static RelayClient RELAY_UP_REF;
+    private final ReplayGuard guard = new ReplayGuard();
     private final List<Runnable> closers = Collections.synchronizedList(new ArrayList<Runnable>());
     private final Set<ClientHandler> authed = Collections.synchronizedSet(new HashSet<ClientHandler>());
     private Locks locks;
@@ -81,7 +86,10 @@ public class ReceiverService extends Service {
         startInForeground();
         port = Prefs.port(this);
         if (!running) {
-            if (Prefs.mode(this) == Prefs.MODE_BT) {
+            int m = Prefs.mode(this);
+            if (m == Prefs.MODE_RELAY) {
+                startRelay();
+            } else if (m == Prefs.MODE_BT) {
                 startBt();
             } else {
                 startNet();
@@ -90,6 +98,56 @@ public class ReceiverService extends Service {
             updateNotif(true);
         }
         return START_STICKY;
+    }
+
+
+    // ---------- 中继 ----------
+
+    private void startRelay() {
+        final String code = Prefs.code(this);
+        if (!Crypto.codeOk(code)) {
+            lastError = "配对码太短，至少 8 位";
+            running = false;
+            stopSelf();
+            return;
+        }
+        running = true;
+        lastError = "";
+        relayUp = false;
+        relayState = "正在连接中继…";
+        ensureLocks();
+        relay = new RelayClient(Prefs.brokerHost(this), Prefs.brokerPort(this),
+                "nb-r-" + Crypto.topicId(code), code,
+                Crypto.topic(code, "ack"), Crypto.topic(code, "up"),
+                new RelayClient.Listener() {
+                    @Override
+                    public void onMessage(String json) {
+                        try {
+                            handleMessage(new JSONObject(json));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+
+                    @Override
+                    public void onState(boolean up, String message) {
+                        relayUp = up;
+                        relayState = message;
+                        if (locks != null) {
+                            locks.setActive(up);
+                        }
+                        updateNotif(true);
+                    }
+                }).setAuth(Prefs.brokerTls(this), Prefs.brokerUser(this), Prefs.brokerPass(this));
+        RELAY_UP_REF = relay;
+        relay.start();
+        updateNotif(true);
+    }
+
+    private void ack(int seq) {
+        RelayClient r = relay;
+        if (r != null && seq > 0) {
+            r.publish("{\"t\":\"a\",\"seq\":" + seq + "}");
+        }
     }
 
     private void startInForeground() {
@@ -125,7 +183,9 @@ public class ReceiverService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String text;
-        if (Prefs.mode(this) == Prefs.MODE_BT) {
+        if (Prefs.mode(this) == Prefs.MODE_RELAY) {
+            text = relayUp ? ("中继已连接 · 已收 " + received + " 条") : relayState;
+        } else if (Prefs.mode(this) == Prefs.MODE_BT) {
             text = clientCount > 0
                     ? ("蓝牙已连接 · 已收 " + received + " 条")
                     : "蓝牙等待手机2连接";
@@ -465,6 +525,18 @@ public class ReceiverService extends Service {
     private void handleMessage(JSONObject o) {
         String t = o.optString("t");
         if ("n".equals(t)) {
+            String sid = o.optString("sid", "");
+            int seq = o.optInt("seq", -1);
+            if (sid.length() > 0) {
+                int verdict = guard.check(sid, seq, o.optLong("ts", 0));
+                if (verdict == ReplayGuard.STALE) {
+                    return;
+                }
+                if (verdict == ReplayGuard.DUPLICATE) {
+                    ack(seq);
+                    return;
+                }
+            }
             String title = o.optString("title", "");
             String text = o.optString("text", "");
             if (title.length() == 0 && text.length() == 0) {
@@ -479,6 +551,7 @@ public class ReceiverService extends Service {
                 MirrorNotifier.show(this, it);
             }
             updateNotif(false);
+            ack(seq);
         } else if ("rm".equals(t)) {
             String id = o.optString("id", "");
             NotificationStore.get().remove(id);
@@ -506,6 +579,12 @@ public class ReceiverService extends Service {
         running = false;
         clientCount = 0;
         peer = "";
+        relayUp = false;
+        relayState = "";
+        if (relay != null) {
+            relay.stop();
+            relay = null;
+        }
         try {
             if (server != null) {
                 server.close();

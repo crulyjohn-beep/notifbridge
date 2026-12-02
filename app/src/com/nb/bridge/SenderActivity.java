@@ -55,6 +55,12 @@ public class SenderActivity extends Activity {
     private RadioButton rbBt;
     private LinearLayout groupLan;
     private LinearLayout groupBt;
+    private LinearLayout groupRelay;
+    private RadioButton rbRelay;
+    private EditText editBhost;
+    private EditText editBport;
+    private EditText editBuser;
+    private EditText editBpass;
 
     private boolean askedBattery = false;
 
@@ -90,6 +96,12 @@ public class SenderActivity extends Activity {
         rbBt = (RadioButton) findViewById(R.id.rb_bt);
         groupLan = (LinearLayout) findViewById(R.id.group_lan);
         groupBt = (LinearLayout) findViewById(R.id.group_bt);
+        groupRelay = (LinearLayout) findViewById(R.id.group_relay);
+        rbRelay = (RadioButton) findViewById(R.id.rb_relay);
+        editBhost = (EditText) findViewById(R.id.edit_bhost);
+        editBport = (EditText) findViewById(R.id.edit_bport);
+        editBuser = (EditText) findViewById(R.id.edit_buser);
+        editBpass = (EditText) findViewById(R.id.edit_bpass);
 
         editIp.setText(Prefs.targetIp(this));
         editPort.setText(String.valueOf(Prefs.targetPort(this)));
@@ -101,16 +113,17 @@ public class SenderActivity extends Activity {
         }
         editCode.setText(code);
 
-        boolean bt = Prefs.mode(this) == Prefs.MODE_BT;
-        (bt ? rbBt : rbLan).setChecked(true);
-        applyMode(bt);
+        int mode0 = Prefs.mode(this);
+        (mode0 == Prefs.MODE_BT ? rbBt : mode0 == Prefs.MODE_RELAY ? rbRelay : rbLan).setChecked(true);
+        applyMode(mode0);
 
         rgMode.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(RadioGroup group, int checkedId) {
-                boolean r = checkedId == R.id.rb_bt;
-                Prefs.setMode(SenderActivity.this, r ? Prefs.MODE_BT : Prefs.MODE_LAN);
-                applyMode(r);
+                int m = checkedId == R.id.rb_bt ? Prefs.MODE_BT
+                        : checkedId == R.id.rb_relay ? Prefs.MODE_RELAY : Prefs.MODE_LAN;
+                Prefs.setMode(SenderActivity.this, m);
+                applyMode(m);
                 if (SenderService.running) {
                     Ui.toast(SenderActivity.this, "连接方式已改，请先停止再重新开始");
                 }
@@ -172,9 +185,10 @@ public class SenderActivity extends Activity {
         Ui.askNotificationPermission(this);
     }
 
-    private void applyMode(boolean bt) {
-        groupLan.setVisibility(bt ? View.GONE : View.VISIBLE);
-        groupBt.setVisibility(bt ? View.VISIBLE : View.GONE);
+    private void applyMode(int mode) {
+        groupLan.setVisibility(mode == Prefs.MODE_LAN ? View.VISIBLE : View.GONE);
+        groupBt.setVisibility(mode == Prefs.MODE_BT ? View.VISIBLE : View.GONE);
+        groupRelay.setVisibility(mode == Prefs.MODE_RELAY ? View.VISIBLE : View.GONE);
         refreshBtLabel();
     }
 
@@ -412,6 +426,17 @@ public class SenderActivity extends Activity {
             return;
         }
 
+        saveBroker();
+        if (Prefs.mode(this) == Prefs.MODE_RELAY) {
+            if (Prefs.brokerHost(this).length() == 0) {
+                Ui.toast(this, "先填 MQTT 服务器地址");
+                return;
+            }
+            Prefs.setRole(this, Prefs.ROLE_SRC);
+            SenderService.start(this, "", 0);
+            return;
+        }
+
         String ip = editIp.getText().toString().trim();
         int port = portOf();
         editPort.setText(String.valueOf(port));
@@ -423,6 +448,23 @@ public class SenderActivity extends Activity {
         Prefs.setTargetPort(this, port);
         Prefs.setRole(this, Prefs.ROLE_SRC);
         SenderService.start(this, ip, port);
+    }
+
+
+    private void saveBroker() {
+        Prefs.setBrokerHost(this, editBhost.getText().toString().trim());
+        int bp = Prefs.brokerPort(this);
+        try {
+            bp = Integer.parseInt(editBport.getText().toString().trim());
+        } catch (Throwable ignored) {
+        }
+        Prefs.setBrokerPort(this, bp);
+        Prefs.setBrokerUser(this, editBuser.getText().toString().trim());
+        Prefs.setBrokerPass(this, editBpass.getText().toString());
+        editBhost.setText(Prefs.brokerHost(this));
+        editBport.setText(String.valueOf(Prefs.brokerPort(this)));
+        editBuser.setText(Prefs.brokerUser(this));
+        editBpass.setText(Prefs.brokerPass(this));
     }
 
     private boolean listenerEnabled() {
@@ -476,6 +518,8 @@ public class SenderActivity extends Activity {
         } else if (conn) {
             txtStatus.setText(bt
                     ? ("蓝牙已连接 · " + Prefs.btName(this))
+                    : Prefs.mode(this) == Prefs.MODE_RELAY
+                    ? ("中继已连接 · " + Prefs.brokerHost(this))
                     : ("已连接 " + Prefs.targetIp(this) + ":" + Prefs.targetPort(this)));
         } else {
             String s = SenderService.status;

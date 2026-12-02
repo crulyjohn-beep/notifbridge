@@ -47,6 +47,12 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
     private RadioButton rbBt;
     private LinearLayout groupLan;
     private LinearLayout groupBt;
+    private LinearLayout groupRelay;
+    private RadioButton rbRelay;
+    private EditText editBhost;
+    private EditText editBport;
+    private EditText editBuser;
+    private EditText editBpass;
 
     private NotifAdapter adapter;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -83,6 +89,12 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
         rbBt = (RadioButton) findViewById(R.id.rb_bt);
         groupLan = (LinearLayout) findViewById(R.id.group_lan);
         groupBt = (LinearLayout) findViewById(R.id.group_bt);
+        groupRelay = (LinearLayout) findViewById(R.id.group_relay);
+        rbRelay = (RadioButton) findViewById(R.id.rb_relay);
+        editBhost = (EditText) findViewById(R.id.edit_bhost);
+        editBport = (EditText) findViewById(R.id.edit_bport);
+        editBuser = (EditText) findViewById(R.id.edit_buser);
+        editBpass = (EditText) findViewById(R.id.edit_bpass);
 
         adapter = new NotifAdapter(this);
         list.setAdapter(adapter);
@@ -100,16 +112,17 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
             Prefs.setCode(this, code);
         }
 
-        boolean bt = Prefs.mode(this) == Prefs.MODE_BT;
-        (bt ? rbBt : rbLan).setChecked(true);
-        applyMode(bt);
+        int mode0 = Prefs.mode(this);
+        (mode0 == Prefs.MODE_BT ? rbBt : mode0 == Prefs.MODE_RELAY ? rbRelay : rbLan).setChecked(true);
+        applyMode(mode0);
 
         rgMode.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(RadioGroup group, int checkedId) {
-                boolean r = checkedId == R.id.rb_bt;
-                Prefs.setMode(ReceiverActivity.this, r ? Prefs.MODE_BT : Prefs.MODE_LAN);
-                applyMode(r);
+                int m = checkedId == R.id.rb_bt ? Prefs.MODE_BT
+                        : checkedId == R.id.rb_relay ? Prefs.MODE_RELAY : Prefs.MODE_LAN;
+                Prefs.setMode(ReceiverActivity.this, m);
+                applyMode(m);
                 if (ReceiverService.running) {
                     Ui.toast(ReceiverActivity.this, "连接方式已改，请先停止再重新开始");
                 }
@@ -134,6 +147,12 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
                         return;
                     }
                     if (Prefs.mode(ReceiverActivity.this) == Prefs.MODE_BT && !ensureBt()) {
+                        return;
+                    }
+                    saveBroker();
+                    if (Prefs.mode(ReceiverActivity.this) == Prefs.MODE_RELAY
+                            && Prefs.brokerHost(ReceiverActivity.this).length() == 0) {
+                        Ui.toast(ReceiverActivity.this, "先填 MQTT 服务器地址");
                         return;
                     }
                     Prefs.setRole(ReceiverActivity.this, Prefs.ROLE_SINK);
@@ -219,9 +238,27 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
         }
     }
 
-    private void applyMode(boolean bt) {
-        groupLan.setVisibility(bt ? View.GONE : View.VISIBLE);
-        groupBt.setVisibility(bt ? View.VISIBLE : View.GONE);
+
+    private void saveBroker() {
+        Prefs.setBrokerHost(this, editBhost.getText().toString().trim());
+        int bp = Prefs.brokerPort(this);
+        try {
+            bp = Integer.parseInt(editBport.getText().toString().trim());
+        } catch (Throwable ignored) {
+        }
+        Prefs.setBrokerPort(this, bp);
+        Prefs.setBrokerUser(this, editBuser.getText().toString().trim());
+        Prefs.setBrokerPass(this, editBpass.getText().toString());
+        editBhost.setText(Prefs.brokerHost(this));
+        editBport.setText(String.valueOf(Prefs.brokerPort(this)));
+        editBuser.setText(Prefs.brokerUser(this));
+        editBpass.setText(Prefs.brokerPass(this));
+    }
+
+    private void applyMode(int mode) {
+        groupLan.setVisibility(mode == Prefs.MODE_LAN ? View.VISIBLE : View.GONE);
+        groupBt.setVisibility(mode == Prefs.MODE_BT ? View.VISIBLE : View.GONE);
+        groupRelay.setVisibility(mode == Prefs.MODE_RELAY ? View.VISIBLE : View.GONE);
     }
 
     private void copy(String label, String text, String toast) {
@@ -312,6 +349,32 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
         boolean run = ReceiverService.running;
         Ui.setDot(dotStatus, run);
         btnToggle.setText(run ? R.string.sink_stop : R.string.sink_start);
+
+        if (Prefs.mode(this) == Prefs.MODE_RELAY) {
+            if (!run) {
+                txtStatus.setText(R.string.status_off);
+            } else if (ReceiverService.relayUp) {
+                txtStatus.setText("中继已连接 · 已收 " + ReceiverService.received + " 条");
+            } else {
+                String rs = ReceiverService.relayState;
+                txtStatus.setText(rs == null || rs.length() == 0 ? "正在连接中继…" : rs);
+            }
+            txtHint.setText("服务器：" + Prefs.brokerHost(this) + ":" + Prefs.brokerPort(this));
+            return;
+        }
+
+        if (Prefs.mode(this) == Prefs.MODE_RELAY) {
+            if (!run) {
+                txtStatus.setText(R.string.status_off);
+            } else if (ReceiverService.relayUp) {
+                txtStatus.setText("中继已连接 · 已收 " + ReceiverService.received + " 条");
+            } else {
+                String rs = ReceiverService.relayState;
+                txtStatus.setText(rs == null || rs.length() == 0 ? "正在连接中继…" : rs);
+            }
+            txtHint.setText("服务器：" + Prefs.brokerHost(this) + ":" + Prefs.brokerPort(this));
+            return;
+        }
 
         if (bt) {
             String me = Bt.myName();
