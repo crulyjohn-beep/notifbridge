@@ -22,7 +22,7 @@
     <string name="mode_direct">直连 · 同一 Wi-Fi</string>
     <string name="mode_relay">中继</string>
     <string name="code_label">配对码（两台手机必须一致）</string>
-    <string name="code_hint">8 位配对码</string>
+    <string name="code_hint">12 位配对码</string>
     <string name="code_gen">随机</string>
     <string name="broker_label">中继服务器</string>
     <string name="broker_hint">broker-cn.emqx.io</string>

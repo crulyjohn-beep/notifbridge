@@ -389,7 +389,7 @@ public class SenderActivity extends Activity {
 
         String code = Crypto.normalize(editCode.getText().toString());
         if (!Crypto.codeOk(code)) {
-            Ui.toast(this, "配对码至少 8 位，要和手机1 上显示的一致");
+            Ui.toast(this, "配对码是 12 位，要和手机1 上显示的一致");
             return;
         }
         Prefs.setCode(this, code);

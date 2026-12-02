@@ -106,7 +106,7 @@ public class ReceiverService extends Service {
     private void startRelay() {
         final String code = Prefs.code(this);
         if (!Crypto.codeOk(code)) {
-            lastError = "配对码太短，至少 8 位";
+            lastError = "配对码太短，应为 12 位";
             running = false;
             stopSelf();
             return;

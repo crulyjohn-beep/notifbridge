@@ -168,7 +168,7 @@ public class ReceiverActivity extends Activity implements NotificationStore.List
                     ReceiverService.stop(ReceiverActivity.this);
                 } else {
                     if (!Crypto.codeOk(Prefs.code(ReceiverActivity.this))) {
-                        Ui.toast(ReceiverActivity.this, "配对码至少 8 位，两台手机要填一样的");
+                        Ui.toast(ReceiverActivity.this, "配对码是 12 位，两台手机要填一样的");
                         return;
                     }
                     if (Prefs.mode(ReceiverActivity.this) == Prefs.MODE_BT && !ensureBt()) {

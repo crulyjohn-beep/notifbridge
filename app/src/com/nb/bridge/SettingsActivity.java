@@ -272,7 +272,7 @@ public class SettingsActivity extends Activity {
 
                 String code = Crypto.normalize(Prefs.code(SettingsActivity.this));
                 boolean okCode = Crypto.codeOk(code);
-                line(sb, okCode, "配对码", okCode ? code : (code.length() == 0 ? "还没设置" : "太短，至少 8 位"));
+                line(sb, okCode, "配对码", okCode ? code : (code.length() == 0 ? "还没设置" : "应为 12 位"));
 
                 runOnUiThread(new Runnable() {
                     @Override
